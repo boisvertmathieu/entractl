@@ -295,7 +295,7 @@ Dans Copilot CLI, `/skills reload` recharge les skills et `/skills get entractl`
 
 ### Approbation des commandes
 
-Les commandes de requête sont en lecture seule. La connexion (`entractl login`) reste à faire par l'utilisateur, car elle est interactive.
+Les commandes de requête sont en lecture seule. Si `entractl whoami` ne trouve aucune session, l'agent lance lui-même `entractl login --ldap` : avec l'authentification Windows, cette commande n'est pas interactive ; elle vérifie la connexion à l'AD et fait de LDAP l'annuaire par défaut. Il s'abstient si un mot de passe serait demandé (`ldap_auth simple` sans `ldap_password_cmd`) et vous laisse alors faire. La connexion Entra (`entractl login`) reste à faire par l'utilisateur, car elle ouvre le navigateur.
 
 - **Claude Code** et **Copilot CLI** : le champ `allowed-tools` (`Bash(entractl:*) shell(entractl:*)`) autorise l'agent à exécuter `entractl` sans confirmation, et uniquement `entractl`. Chaque outil applique la règle dans sa propre syntaxe ; l'autre est ignorée, ou peut produire un simple avertissement.
 - **VS Code** ignore `allowed-tools`. Pour éviter une confirmation à chaque commande, ajoutez une règle dans vos paramètres **utilisateur** :

@@ -2,7 +2,7 @@
 name: entractl
 description: Query on-premises Active Directory over LDAP (like AD Explorer, Get-ADUser or Get-ADGroupMember) and Microsoft Entra ID from the terminal with the entractl CLI. Use whenever the user asks about directory data - a user's groups (direct or nested), the members of a group, nested groups (SR groups inside ST task groups, parent/child groups), why someone has an access, whether a user is in a group, comparing two users' accesses, managers, direct reports, OUs, disabled/locked/inactive accounts, computers, group owners (managedBy), or raw LDAP filters. Also Entra-only data (enterprise apps, app registrations, directory roles, Graph GET). Triggers on French requests too (utilisateur, groupe, membres, appartenance, groupes imbriqués, groupe SR, groupe ST, groupe de tâche, accès, gestionnaire, compte désactivé, unité d'organisation, ordinateur, annuaire, Active Directory, AD, LDAP, Entra).
 license: MIT
-compatibility: Requires the entractl CLI on PATH (built from its repository) and a reachable domain controller (Windows sign-in through WSL, or `ldap_auth simple`), or an Entra session opened by the user with `entractl login`. Meant for local sessions (GitHub Copilot CLI, VS Code agent mode, Claude Code) on Linux or WSL; cloud agents have no directory access.
+compatibility: Requires the entractl CLI on PATH (built from its repository) and a reachable domain controller (Windows sign-in through WSL, where the agent opens the LDAP session itself with `entractl login --ldap`, or `ldap_auth simple`), or an Entra session opened by the user with `entractl login`. Meant for local sessions (GitHub Copilot CLI, VS Code agent mode, Claude Code) on Linux or WSL; cloud agents have no directory access.
 allowed-tools: Bash(entractl:*) shell(entractl:*)
 ---
 
@@ -15,11 +15,13 @@ allowed-tools: Bash(entractl:*) shell(entractl:*)
 1. Check the CLI is installed: `command -v entractl`.
    - If the terminal is Windows (PowerShell or cmd, e.g. VS Code opened outside WSL), entractl lives inside WSL: run every command as `wsl -e bash -lc '<command>'`. Keep pipes (`| jq`, `| sort`) inside the quotes.
    - If it is still missing, tell the user to build it from the repository (`./install.sh`, requires Go ≥ 1.20) and stop. Do not install it in a cloud or CI sandbox: it would reach no domain controller there.
-2. Check the backend: `entractl whoami -o json`.
-   - `"backend": "ldap (on-premises Active Directory)"`: LDAP is the default, run the commands as shown below. Note `baseDN` and `domain`: they help build and recognize DNs.
-   - Any other result (Entra account, `not logged in`, `session expired`) while the question is about Active Directory (logins, OUs, SR/ST groups, DNs...): add **`--ldap`** to every command, starting with `entractl --ldap whoami -o json`. With Windows sign-in (the default under WSL) it needs no login and no password.
-   - **Do not run `entractl login` or `entractl login --ldap` yourself**: the first is interactive, the second changes the user's default backend. Suggest them to the user instead.
-   - With `ldap_auth simple`, entractl asks for a password on the terminal unless `ldap_password_cmd` is configured. Never type or ask for a password: ask the user to run the command themselves or to configure `ldap_password_cmd`.
+2. Check the session: `entractl whoami -o json`.
+   - `"backend": "ldap (on-premises Active Directory)"`: LDAP is ready, run the commands as shown below. Note `baseDN` and `domain`: they help build and recognize DNs.
+   - **No session** (`not logged in`, `session expired`, an error or an empty result): **run `entractl login --ldap` yourself**, then `entractl whoami -o json` again. With Windows sign-in (the default under WSL) it is not interactive: no browser, no password. It checks the connection to Active Directory and makes LDAP the default backend, so later commands need no `--ldap`. Run it once; if it fails, report the error instead of retrying.
+     - Exception, password needed: if `entractl config get ldap_auth` prints `simple` and `entractl config get ldap_password_cmd` prints nothing, the login would ask for a password on the terminal. Do not run it, and never type or ask for a password: ask the user to run `entractl login --ldap` in their own terminal, or to configure `ldap_password_cmd`.
+     - If the login stops on a password prompt or fails with `no terminal to ask for the password`, same thing: hand over to the user.
+   - **An Entra account is signed in** (`whoami` shows a Graph session) and the question is about Active Directory (logins, OUs, SR/ST groups, DNs...): keep their default backend and add **`--ldap`** to every command, starting with `entractl --ldap whoami -o json`.
+   - **Never run `entractl login` without `--ldap`** (Entra sign-in): it opens a browser or shows a device code and waits for the user. Ask the user to run it when Entra-only data is needed.
    - `cannot reach a domain controller`: the machine does not reach AD (VPN off?). `Constrained Language Mode`: PowerShell is locked down, the user can run `entractl config set ldap_auth simple`. Report these, do not work around them.
 
 ## Rules for agents
@@ -147,5 +149,6 @@ OData filters, `$search` and useful Graph paths: [references/graph-queries.md](.
 | `is not available with the LDAP backend` | Entra-only command; use `entractl ldap '<filter>'` or tell the user it needs Entra ID. |
 | `cannot reach a domain controller` | The machine cannot reach AD (VPN?); report it. |
 | `Constrained Language Mode` | PowerShell is locked down; the user can switch to `entractl config set ldap_auth simple`. |
-| Password prompt | Simple bind without `ldap_password_cmd`: ask the user to run it or configure it. |
-| `not logged in` / `session expired` (Entra) | Add `--ldap` if the question is about AD; otherwise ask the user to run `entractl login`. |
+| Password prompt / `no terminal to ask for the password` | Simple bind without `ldap_password_cmd`: ask the user to run the command or configure it. |
+| `not logged in` / `session expired` | Run `entractl login --ldap` (unless a password would be asked); for Entra-only data, ask the user to run `entractl login`. |
+| `entractl login --ldap` fails | Report the error (VPN, PowerShell, password); do not retry in a loop. |
