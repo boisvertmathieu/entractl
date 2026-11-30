@@ -1,22 +1,26 @@
 ---
 name: entractl
 description: Query Microsoft Entra ID (Azure AD) from the terminal with the entractl CLI. Use whenever the user asks about directory data - a person's account, job title, manager, direct reports or org chart; group members or a user's group/role memberships; who owns a group or app; devices; enterprise applications (service principals); app registrations and secret/certificate expiry; directory roles; or any Microsoft Graph read (GET). Also triggers on French requests (utilisateur, groupe, membres, gestionnaire, appartenance, appareil, application, rôle, annuaire, Entra, Azure AD).
-allowed-tools: Bash(entractl:*)
+license: MIT
+compatibility: Requires the entractl CLI on PATH (built from its repository) and a session opened by the user with `entractl login`. Meant for local sessions (GitHub Copilot CLI, VS Code agent mode, Claude Code) on Linux or WSL; cloud agents have no Entra session.
+allowed-tools: Bash(entractl:*) shell(entractl:*)
 ---
 
 # entractl: query Entra ID
 
-`entractl` is a read-only CLI over Microsoft Graph. Every query command only reads; nothing in the directory is modified.
+`entractl` is a read-only CLI over Microsoft Graph. Every query command only reads; nothing in the directory is modified. Run it with your terminal/shell tool.
 
 ## Before the first query
 
-1. Check the CLI is installed: `command -v entractl`. If missing, tell the user to build it from the repository (`./install.sh`, requires Go ≥ 1.20) and stop.
+1. Check the CLI is installed: `command -v entractl`.
+   - If the terminal is Windows (PowerShell or cmd, e.g. VS Code opened outside WSL), entractl lives inside WSL: run every command as `wsl -e bash -lc '<command>'`, for example `wsl -e bash -lc 'entractl whoami -o json'`. Keep pipes such as `| jq` inside the quotes.
+   - If it is still missing, tell the user to build it from the repository (`./install.sh`, requires Go ≥ 1.20) and stop. Do not try to install it in a cloud or CI sandbox: it would have no signed-in session there.
 2. Check the session: `entractl whoami -o json`.
    - On `not logged in` or `session expired`, **do not run `entractl login` yourself**: it is interactive (browser or device code) and waits for the user. Ask the user to run `entractl login` in their own terminal (or `entractl login --device` if no browser, `entractl login --az` to reuse an Azure CLI session), then retry.
 
 ## Rules for agents
 
-- **Always add `-o json`** when you need to read or reason over results; parse with `jq` when useful. Use the default table only when showing results verbatim to the user.
+- **Always add `-o json`** when you need to read or reason over results. Use `jq` if it is installed (`command -v jq`); otherwise read the JSON directly. Use the default table only when showing results verbatim to the user.
 - **Keep results small**: add `-n N` for lists, `-c` when only a number is needed, `-s field1,field2` to fetch only the properties you need. Use `-a` (all pages) only when the user really needs everything.
 - **Truncation**: when more results exist, stderr contains `(N results shown, more available ...)`. Mention it, or re-run with `-a` / a narrower search.
 - **Prefer ids or UPNs** once known: they resolve in one request and are never ambiguous.
@@ -51,7 +55,7 @@ Arguments are joined, so quotes are optional: `entractl user jean tremblay`. Fla
 
 Useful flags: `-o table|json|tsv|csv`, `-n N`, `-a`, `-s props`, `-f '<OData filter>'`, `--orderby '<expr>'`, `-c`, `-t`, `-H` (no headers), `--beta` (Graph beta endpoint), `--debug` (HTTP trace on stderr).
 
-OData filter syntax, `$search` behaviour and ready-to-use `get` paths: see [references/graph-queries.md](references/graph-queries.md).
+OData filter syntax, `$search` behaviour and ready-to-use `get` paths: see [references/graph-queries.md](./references/graph-queries.md).
 
 ## JSON output shapes
 

@@ -19,17 +19,21 @@ completion: build
 	bin/$(BINARY) completion bash > $(HOME)/.local/share/bash-completion/completions/$(BINARY)
 	@echo "Bash completion installed (open a new shell)"
 
-SKILL_DIR ?= $(HOME)/.claude/skills/$(BINARY)
+SKILL_SRC  := .github/skills/$(BINARY)
+SKILL_DIRS ?= $(HOME)/.copilot/skills/$(BINARY) $(HOME)/.claude/skills/$(BINARY)
 
+# Install the AI agent skill for GitHub Copilot and Claude Code.
 skill:
-	install -d $(SKILL_DIR)/references
-	install -m 0644 .claude/skills/$(BINARY)/SKILL.md $(SKILL_DIR)/SKILL.md
-	install -m 0644 .claude/skills/$(BINARY)/references/*.md $(SKILL_DIR)/references/
-	@echo "AI skill installed in $(SKILL_DIR)"
+	@for d in $(SKILL_DIRS); do \
+		rm -rf "$$d" && install -d "$$d/references" && \
+		install -m 0644 $(SKILL_SRC)/SKILL.md "$$d/SKILL.md" && \
+		install -m 0644 $(SKILL_SRC)/references/*.md "$$d/references/" && \
+		echo "AI skill installed in $$d"; \
+	done
 
 uninstall:
 	rm -f $(PREFIX)/bin/$(BINARY) $(HOME)/.local/share/bash-completion/completions/$(BINARY)
-	rm -rf $(SKILL_DIR)
+	rm -rf $(SKILL_DIRS)
 
 test:
 	go test ./...

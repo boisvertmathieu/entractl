@@ -180,25 +180,52 @@ Autres variables utiles :
 | `ENTRACTL_GRAPH_URL`, `ENTRACTL_AUTHORITY_URL` | Points de terminaison personnalisés (proxy inverse, tests). |
 | `ENTRACTL_CONFIG_DIR`, `ENTRACTL_CACHE_DIR` | Emplacement de la configuration et du cache de jetons. |
 
-## Skill IA (agents de code)
+## Skill IA (GitHub Copilot, Claude Code)
 
-Le dépôt inclut un skill qui apprend à un agent IA (Claude Code ou tout agent compatible avec le format `SKILL.md`) à utiliser `entractl` : vérification de la session, choix de la commande, sortie JSON, gestion des ambiguïtés, codes de retour, filtres OData et chemins Graph utiles.
+Le dépôt inclut un skill au format ouvert [Agent Skills](https://agentskills.io) qui apprend à un agent IA à utiliser `entractl` : vérification de la session, choix de la commande, sortie JSON, gestion des ambiguïtés, codes de retour, filtres OData et chemins Graph utiles.
 
 ```
-.claude/skills/entractl/
-├── SKILL.md                    instructions principales
-└── references/graph-queries.md filtres OData, propriétés, chemins Graph
+.github/skills/entractl/          emplacement lu par GitHub Copilot
+├── SKILL.md                      instructions principales
+└── references/graph-queries.md   filtres OData, propriétés, chemins Graph
+.claude/skills/entractl ->        lien symbolique pour Claude Code (même contenu)
 ```
 
-- **Dans ce dépôt** : Claude Code charge le skill automatiquement.
-- **Partout** : installez-le pour votre utilisateur, puis posez vos questions en langage naturel (« qui est le gestionnaire de Jean Tremblay ? », « combien de membres dans le groupe VPN, imbriqués compris ? »).
+### Dans ce dépôt
+
+Le skill est chargé automatiquement par GitHub Copilot (Copilot CLI, mode agent de VS Code et, selon leur version, de Visual Studio et JetBrains) et par Claude Code. Posez vos questions en langage naturel (« qui est le gestionnaire de Jean Tremblay ? », « combien de membres dans le groupe VPN, imbriqués compris ? ») ou invoquez-le explicitement avec `/entractl`.
+
+### Partout (skill personnel)
 
 ```bash
-./install.sh --skill    # binaire + skill dans ~/.claude/skills/entractl
-make skill              # skill seulement (SKILL_DIR=... pour un autre emplacement)
+./install.sh --skill    # binaire + skill dans ~/.copilot/skills et ~/.claude/skills
+make skill              # skill seulement (SKILL_DIRS="..." pour d'autres emplacements)
 ```
 
-Le skill autorise l'agent à exécuter `entractl` sans confirmation (`allowed-tools: Bash(entractl:*)`). Les commandes de requête sont en lecture seule. La connexion (`entractl login`) reste à faire par l'utilisateur, car elle est interactive.
+Avec GitHub CLI 2.90 ou plus récent, `gh skill` peut aussi l'installer directement depuis GitHub :
+
+```bash
+gh skill install boisvertmathieu/entractl entractl --allow-hidden-dirs --scope user
+```
+
+Dans Copilot CLI, `/skills reload` recharge les skills et `/skills get entractl` confirme que le skill est trouvé. Dans VS Code, la page **Chat: Open Customizations > Skills** liste les skills détectés.
+
+### Approbation des commandes
+
+Les commandes de requête sont en lecture seule. La connexion (`entractl login`) reste à faire par l'utilisateur, car elle est interactive.
+
+- **Claude Code** et **Copilot CLI** : le champ `allowed-tools` (`Bash(entractl:*) shell(entractl:*)`) autorise l'agent à exécuter `entractl` sans confirmation, et uniquement `entractl`. Chaque outil applique la règle dans sa propre syntaxe ; l'autre est ignorée, ou peut produire un simple avertissement.
+- **VS Code** ignore `allowed-tools`. Pour éviter une confirmation à chaque commande, ajoutez une règle dans vos paramètres **utilisateur** :
+
+  ```json
+  "chat.tools.terminal.autoApprove": { "entractl": true, "jq": true }
+  ```
+
+- **VS Code sous Windows hors WSL** : le skill indique à l'agent de passer par `wsl -e bash -lc '...'`. Ouvrir le dossier avec l'extension WSL (`code .` depuis WSL) reste plus simple.
+
+Les agents infonuagiques (Copilot cloud agent, revue de code) voient le skill mais n'ont ni le binaire ni de session Entra : il est fait pour les sessions locales.
+
+Sous Windows, un clone fait hors WSL sans prise en charge des liens symboliques transforme `.claude/skills/entractl` en simple fichier : Claude Code ne verra alors pas le skill (Copilot, lui, lit `.github/skills`). Clonez le dépôt dans WSL.
 
 ## Dépannage
 
@@ -221,7 +248,7 @@ Structure :
 
 ```
 main.go                 point d'entrée
-.claude/skills/entractl/ skill IA pour les agents de code
+.github/skills/entractl/ skill IA (Copilot ; lien depuis .claude/skills pour Claude Code)
 internal/cli/           commandes, analyse des arguments, résolution des noms
 internal/graph/         client Microsoft Graph (pagination, $batch, $count, nouvelles tentatives)
 internal/auth/          OAuth 2.0 : PKCE, device code, refresh token, Azure CLI, cache

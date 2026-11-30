@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Build entractl from source and install it in ~/.local/bin (or $PREFIX/bin).
 # Options:
-#   --skill   also install the AI agent skill in ~/.claude/skills/entractl
-#             (override the location with SKILL_DIR=...)
+#   --skill   also install the AI agent skill for GitHub Copilot
+#             (~/.copilot/skills/entractl) and Claude Code (~/.claude/skills/entractl).
+#             Override the targets with SKILL_DIRS="dir1 dir2".
 set -euo pipefail
 
 with_skill=0
 for arg in "$@"; do
   case "$arg" in
     --skill) with_skill=1 ;;
-    -h|--help) sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -52,11 +53,13 @@ mkdir -p "$comp_dir"
 echo "Installed bash completion in $comp_dir"
 
 if [ "$with_skill" -eq 1 ]; then
-  skill_dir="${SKILL_DIR:-$HOME/.claude/skills/entractl}"
-  mkdir -p "$skill_dir/references"
-  install -m 0644 .claude/skills/entractl/SKILL.md "$skill_dir/SKILL.md"
-  install -m 0644 .claude/skills/entractl/references/*.md "$skill_dir/references/"
-  echo "Installed AI skill in $skill_dir"
+  for skill_dir in ${SKILL_DIRS:-$HOME/.copilot/skills/entractl $HOME/.claude/skills/entractl}; do
+    rm -rf "$skill_dir"
+    mkdir -p "$skill_dir/references"
+    install -m 0644 .github/skills/entractl/SKILL.md "$skill_dir/SKILL.md"
+    install -m 0644 .github/skills/entractl/references/*.md "$skill_dir/references/"
+    echo "Installed AI skill in $skill_dir"
+  done
 fi
 
 case ":$PATH:" in
