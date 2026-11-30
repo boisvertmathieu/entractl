@@ -239,7 +239,8 @@ func TestUsersPagingAll(t *testing.T) {
 	if len(lines) != 4 || !strings.HasPrefix(lines[0], "id\tdisplayName") {
 		t.Fatalf("unexpected TSV:\n%s", out)
 	}
-	out, _, _ = runCLI(t, "users", "-n", "1", "-o", "json")
+	out, errs, _ := runCLI(t, "users", "-n", "1", "-o", "json")
+	mustContain(t, errs, "more available")
 	var arr []map[string]any
 	if err := json.Unmarshal([]byte(out), &arr); err != nil || len(arr) != 1 {
 		t.Fatalf("bad JSON (%v): %s", err, out)
@@ -294,6 +295,7 @@ func TestFindBatch(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, errs)
 	}
 	mustContain(t, out, "user", "Ada Lovelace", "group: Microsoft 365", "Engineering")
+	mustContain(t, errs, "warning: device search failed")
 	if len(f.requests) != 1 || f.requests[0].URL.Path != "/v1.0/$batch" {
 		t.Fatalf("expected one $batch request, got %d", len(f.requests))
 	}
@@ -373,5 +375,35 @@ func TestSearchExprEscaping(t *testing.T) {
 	}
 	if odataQuote("O'Brien") != "'O''Brien'" {
 		t.Fatal("bad OData quoting")
+	}
+}
+
+// The AI skill documents these JSON shapes; keep them stable.
+func TestJSONShapesForSkill(t *testing.T) {
+	setupFake(t)
+	out, errs, code := runCLI(t, "user", "ada@example.com", "-o", "json")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	var u map[string]any
+	if err := json.Unmarshal([]byte(out), &u); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := u["manager"].(map[string]any); m == nil || m["displayName"] != "Alan Turing" {
+		t.Fatalf("user JSON lacks manager: %s", out)
+	}
+	out, _, _ = runCLI(t, "members", "Engineering", "-o", "json")
+	var arr []map[string]any
+	if err := json.Unmarshal([]byte(out), &arr); err != nil || len(arr) != 3 || arr[0]["@odata.type"] != "#microsoft.graph.user" {
+		t.Fatalf("members JSON: %s", out)
+	}
+	for k := range arr[0] {
+		if strings.HasPrefix(k, "_") {
+			t.Fatalf("computed field %q leaked into JSON", k)
+		}
+	}
+	out, _, _ = runCLI(t, "find", "ada", "-o", "json")
+	if !strings.Contains(out, `"entractlType"`) {
+		t.Fatalf("find JSON lacks entractlType: %s", out)
 	}
 }

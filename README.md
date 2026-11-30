@@ -180,6 +180,26 @@ Autres variables utiles :
 | `ENTRACTL_GRAPH_URL`, `ENTRACTL_AUTHORITY_URL` | Points de terminaison personnalisés (proxy inverse, tests). |
 | `ENTRACTL_CONFIG_DIR`, `ENTRACTL_CACHE_DIR` | Emplacement de la configuration et du cache de jetons. |
 
+## Skill IA (agents de code)
+
+Le dépôt inclut un skill qui apprend à un agent IA (Claude Code ou tout agent compatible avec le format `SKILL.md`) à utiliser `entractl` : vérification de la session, choix de la commande, sortie JSON, gestion des ambiguïtés, codes de retour, filtres OData et chemins Graph utiles.
+
+```
+.claude/skills/entractl/
+├── SKILL.md                    instructions principales
+└── references/graph-queries.md filtres OData, propriétés, chemins Graph
+```
+
+- **Dans ce dépôt** : Claude Code charge le skill automatiquement.
+- **Partout** : installez-le pour votre utilisateur, puis posez vos questions en langage naturel (« qui est le gestionnaire de Jean Tremblay ? », « combien de membres dans le groupe VPN, imbriqués compris ? »).
+
+```bash
+./install.sh --skill    # binaire + skill dans ~/.claude/skills/entractl
+make skill              # skill seulement (SKILL_DIR=... pour un autre emplacement)
+```
+
+Le skill autorise l'agent à exécuter `entractl` sans confirmation (`allowed-tools: Bash(entractl:*)`). Les commandes de requête sont en lecture seule. La connexion (`entractl login`) reste à faire par l'utilisateur, car elle est interactive.
+
 ## Dépannage
 
 - **Le navigateur ne s'ouvre pas sous WSL** : installez `wslu` (`sudo apt install wslu`, qui fournit `wslview`) ou utilisez `entractl login --device`.
@@ -201,6 +221,7 @@ Structure :
 
 ```
 main.go                 point d'entrée
+.claude/skills/entractl/ skill IA pour les agents de code
 internal/cli/           commandes, analyse des arguments, résolution des noms
 internal/graph/         client Microsoft Graph (pagination, $batch, $count, nouvelles tentatives)
 internal/auth/          OAuth 2.0 : PKCE, device code, refresh token, Azure CLI, cache

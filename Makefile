@@ -4,7 +4,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 GOFLAGS := -trimpath
 
-.PHONY: build install uninstall test vet clean completion
+.PHONY: build install uninstall test vet clean completion skill
 
 build:
 	CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o bin/$(BINARY) .
@@ -19,8 +19,17 @@ completion: build
 	bin/$(BINARY) completion bash > $(HOME)/.local/share/bash-completion/completions/$(BINARY)
 	@echo "Bash completion installed (open a new shell)"
 
+SKILL_DIR ?= $(HOME)/.claude/skills/$(BINARY)
+
+skill:
+	install -d $(SKILL_DIR)/references
+	install -m 0644 .claude/skills/$(BINARY)/SKILL.md $(SKILL_DIR)/SKILL.md
+	install -m 0644 .claude/skills/$(BINARY)/references/*.md $(SKILL_DIR)/references/
+	@echo "AI skill installed in $(SKILL_DIR)"
+
 uninstall:
 	rm -f $(PREFIX)/bin/$(BINARY) $(HOME)/.local/share/bash-completion/completions/$(BINARY)
+	rm -rf $(SKILL_DIR)
 
 test:
 	go test ./...

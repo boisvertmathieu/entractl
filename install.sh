@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 # Build entractl from source and install it in ~/.local/bin (or $PREFIX/bin).
+# Options:
+#   --skill   also install the AI agent skill in ~/.claude/skills/entractl
+#             (override the location with SKILL_DIR=...)
 set -euo pipefail
+
+with_skill=0
+for arg in "$@"; do
+  case "$arg" in
+    --skill) with_skill=1 ;;
+    -h|--help) sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "unknown option: $arg" >&2; exit 2 ;;
+  esac
+done
 
 cd "$(dirname "$0")"
 PREFIX="${PREFIX:-$HOME/.local}"
@@ -38,6 +50,14 @@ comp_dir="${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions"
 mkdir -p "$comp_dir"
 "$PREFIX/bin/entractl" completion bash > "$comp_dir/entractl"
 echo "Installed bash completion in $comp_dir"
+
+if [ "$with_skill" -eq 1 ]; then
+  skill_dir="${SKILL_DIR:-$HOME/.claude/skills/entractl}"
+  mkdir -p "$skill_dir/references"
+  install -m 0644 .claude/skills/entractl/SKILL.md "$skill_dir/SKILL.md"
+  install -m 0644 .claude/skills/entractl/references/*.md "$skill_dir/references/"
+  echo "Installed AI skill in $skill_dir"
+fi
 
 case ":$PATH:" in
   *":$PREFIX/bin:"*) ;;

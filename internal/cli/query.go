@@ -641,7 +641,7 @@ func findCmd(ctx context.Context, a *App) error {
 	for i, r := range resps {
 		t := targets[i]
 		if r.Err != nil {
-			a.hint("warning: %s search failed: %v", t.label, r.Err)
+			fmt.Fprintf(a.Stderr, "warning: %s search failed: %v\n", t.label, r.Err)
 			continue
 		}
 		compute(t.k, r.Items)

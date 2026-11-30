@@ -246,9 +246,11 @@ func (a *App) hint(format string, args ...any) {
 	}
 }
 
+// moreHint always goes to stderr (even when piped) so that scripts and
+// agents know a result was truncated; stdout stays clean for parsing.
 func (a *App) moreHint(n int, more bool) {
 	if more {
-		a.hint("(%d results shown, more available: use -a for all or -n N)", n)
+		fmt.Fprintf(a.Stderr, "(%d results shown, more available: use -a for all or -n N)\n", n)
 	}
 }
 
