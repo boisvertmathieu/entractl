@@ -262,18 +262,21 @@ Autres variables utiles :
 
 ## Skill IA (GitHub Copilot, Claude Code)
 
-Le dépôt inclut un skill au format ouvert [Agent Skills](https://agentskills.io) qui apprend à un agent IA à utiliser `entractl` : vérification de la session, choix de la commande, sortie JSON, gestion des ambiguïtés, codes de retour, filtres OData et chemins Graph utiles.
+Le dépôt inclut un skill au format ouvert [Agent Skills](https://agentskills.io) qui apprend à un agent IA à utiliser `entractl`, en priorité pour la **recherche dans l'Active Directory local par LDAP** : vérification de la connexion, choix de la commande, filtres LDAP, appartenances imbriquées, échappement des DN, sortie JSON, gestion des ambiguïtés. Un fichier de recettes donne des exemples prêts à l'emploi : groupes d'un utilisateur, membres d'un groupe, groupes SR imbriqués dans un groupe tâche ST, chemin d'imbrication qui explique un accès, comparaison de deux utilisateurs, audits de groupes et de comptes. Le backend Entra ID (filtres OData, chemins Graph) reste couvert.
 
 ```
 .github/skills/entractl/          emplacement lu par GitHub Copilot
-├── SKILL.md                      instructions principales
-└── references/graph-queries.md   filtres OData, propriétés, chemins Graph
+├── SKILL.md                      instructions principales (LDAP en priorité)
+└── references/
+    ├── ldap-recipes.md           recettes LDAP : groupes, membres, imbrication SR/ST, audits
+    ├── ldap-queries.md           syntaxe des filtres LDAP, attributs AD
+    └── graph-queries.md          filtres OData, propriétés, chemins Graph
 .claude/skills/entractl ->        lien symbolique pour Claude Code (même contenu)
 ```
 
 ### Dans ce dépôt
 
-Le skill est chargé automatiquement par GitHub Copilot (Copilot CLI, mode agent de VS Code et, selon leur version, de Visual Studio et JetBrains) et par Claude Code. Posez vos questions en langage naturel (« qui est le gestionnaire de Jean Tremblay ? », « combien de membres dans le groupe VPN, imbriqués compris ? ») ou invoquez-le explicitement avec `/entractl`.
+Le skill est chargé automatiquement par GitHub Copilot (Copilot CLI, mode agent de VS Code et, selon leur version, de Visual Studio et JetBrains) et par Claude Code. Posez vos questions en langage naturel (« quels groupes SR sont imbriqués dans le groupe tâche ST-Paie ? », « pourquoi Jean a-t-il accès à ST-Paie ? », « combien de membres dans le groupe VPN, imbriqués compris ? ») ou invoquez-le explicitement avec `/entractl`.
 
 ### Partout (skill personnel)
 

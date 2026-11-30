@@ -1,121 +1,151 @@
 ---
 name: entractl
-description: Query Microsoft Entra ID (Azure AD) or on-premises Active Directory (LDAP, like AD Explorer or Get-ADUser) from the terminal with the entractl CLI. Use whenever the user asks about directory data - a person's account, job title, manager, direct reports or org chart; group members or a user's group/role memberships; who owns a group or app; devices; enterprise applications (service principals); app registrations and secret/certificate expiry; directory roles; or any Microsoft Graph read (GET). Also triggers on French requests (utilisateur, groupe, membres, gestionnaire, appartenance, appareil, application, rôle, annuaire, Entra, Azure AD, Active Directory).
+description: Query on-premises Active Directory over LDAP (like AD Explorer, Get-ADUser or Get-ADGroupMember) and Microsoft Entra ID from the terminal with the entractl CLI. Use whenever the user asks about directory data - a user's groups (direct or nested), the members of a group, nested groups (SR groups inside ST task groups, parent/child groups), why someone has an access, whether a user is in a group, comparing two users' accesses, managers, direct reports, OUs, disabled/locked/inactive accounts, computers, group owners (managedBy), or raw LDAP filters. Also Entra-only data (enterprise apps, app registrations, directory roles, Graph GET). Triggers on French requests too (utilisateur, groupe, membres, appartenance, groupes imbriqués, groupe SR, groupe ST, groupe de tâche, accès, gestionnaire, compte désactivé, unité d'organisation, ordinateur, annuaire, Active Directory, AD, LDAP, Entra).
 license: MIT
-compatibility: Requires the entractl CLI on PATH (built from its repository) and a session opened by the user with `entractl login` (Entra ID) or `entractl login --ldap` (on-premises Active Directory). Meant for local sessions (GitHub Copilot CLI, VS Code agent mode, Claude Code) on Linux or WSL; cloud agents have no Entra session.
+compatibility: Requires the entractl CLI on PATH (built from its repository) and a reachable domain controller (Windows sign-in through WSL, or `ldap_auth simple`), or an Entra session opened by the user with `entractl login`. Meant for local sessions (GitHub Copilot CLI, VS Code agent mode, Claude Code) on Linux or WSL; cloud agents have no directory access.
 allowed-tools: Bash(entractl:*) shell(entractl:*)
 ---
 
-# entractl: query Entra ID or Active Directory
+# entractl: search Active Directory over LDAP
 
-`entractl` is a read-only directory CLI with two backends: Microsoft Graph (Entra ID, the default) and LDAP (on-premises Active Directory, queried directly on the domain controllers with no Azure service involved). Every query command only reads; nothing in the directory is modified. Run it with your terminal/shell tool.
+`entractl` is a read-only directory CLI. This skill focuses on its **LDAP backend**: it queries the on-premises Active Directory domain controllers directly (like AD Explorer, `Get-ADUser`, `Get-ADGroupMember`), with no Azure service involved. The Microsoft Graph backend (Entra ID) is covered briefly at the end. Every command only reads; nothing in the directory is modified. Run it with your terminal/shell tool.
 
 ## Before the first query
 
 1. Check the CLI is installed: `command -v entractl`.
-   - If the terminal is Windows (PowerShell or cmd, e.g. VS Code opened outside WSL), entractl lives inside WSL: run every command as `wsl -e bash -lc '<command>'`, for example `wsl -e bash -lc 'entractl whoami -o json'`. Keep pipes such as `| jq` inside the quotes.
-   - If it is still missing, tell the user to build it from the repository (`./install.sh`, requires Go ≥ 1.20) and stop. Do not try to install it in a cloud or CI sandbox: it would have no signed-in session there.
-2. Check the session: `entractl whoami -o json`.
-   - If the result has `"backend": "ldap (on-premises Active Directory)"`, the LDAP backend is active: also follow [LDAP backend](#ldap-backend-on-premises-active-directory) below.
-   - On `not logged in` or `session expired`, **do not run `entractl login` yourself**: it is interactive (browser or device code) and waits for the user. Ask the user to run `entractl login` in their own terminal (or `entractl login --device` if no browser, `entractl login --az` to reuse an Azure CLI session), then retry.
-   - If the organization blocks Azure CLI (`AADSTS53003`, `AADSTS50105`, `AADSTS500014`, or the user says so), the default Entra sign-in is blocked too, because entractl signs in as the Azure CLI public client. Do not look for another client id to get around the block. Suggest `entractl login --ldap` for on-premises AD data (users, groups, managers, memberships, computers), or an app registration from their administrators for Entra-only data.
+   - If the terminal is Windows (PowerShell or cmd, e.g. VS Code opened outside WSL), entractl lives inside WSL: run every command as `wsl -e bash -lc '<command>'`. Keep pipes (`| jq`, `| sort`) inside the quotes.
+   - If it is still missing, tell the user to build it from the repository (`./install.sh`, requires Go ≥ 1.20) and stop. Do not install it in a cloud or CI sandbox: it would reach no domain controller there.
+2. Check the backend: `entractl whoami -o json`.
+   - `"backend": "ldap (on-premises Active Directory)"`: LDAP is the default, run the commands as shown below. Note `baseDN` and `domain`: they help build and recognize DNs.
+   - Any other result (Entra account, `not logged in`, `session expired`) while the question is about Active Directory (logins, OUs, SR/ST groups, DNs...): add **`--ldap`** to every command, starting with `entractl --ldap whoami -o json`. With Windows sign-in (the default under WSL) it needs no login and no password.
+   - **Do not run `entractl login` or `entractl login --ldap` yourself**: the first is interactive, the second changes the user's default backend. Suggest them to the user instead.
+   - With `ldap_auth simple`, entractl asks for a password on the terminal unless `ldap_password_cmd` is configured. Never type or ask for a password: ask the user to run the command themselves or to configure `ldap_password_cmd`.
+   - `cannot reach a domain controller`: the machine does not reach AD (VPN off?). `Constrained Language Mode`: PowerShell is locked down, the user can run `entractl config set ldap_auth simple`. Report these, do not work around them.
 
 ## Rules for agents
 
-- **Always add `-o json`** when you need to read or reason over results. Use `jq` if it is installed (`command -v jq`); otherwise read the JSON directly. Use the default table only when showing results verbatim to the user.
-- **Keep results small**: add `-n N` for lists, `-c` when only a number is needed, `-s field1,field2` to fetch only the properties you need. Use `-a` (all pages) only when the user really needs everything.
-- **Truncation**: when more results exist, stderr contains `(N results shown, more available ...)`. Mention it, or re-run with `-a` / a narrower search.
-- **Prefer ids or UPNs** once known: they resolve in one request and are never ambiguous.
-- **Ambiguity**: if a name matches several objects, the command exits 1 with `ambiguous ...` and prints the candidates (name + id) on stderr. Pick the right id if the context makes it obvious, otherwise ask the user which one.
-- **Exit codes**: 0 success, 1 error (Graph error, not found, ambiguous), 2 usage error, 130 interrupted.
-- **Privacy**: directory data is personal data. Fetch only what the question requires, do not dump whole user lists into the conversation, and do not write exports to disk unless the user asks.
-- `Authorization_RequestDenied` means the signed-in account lacks the right to read that data: report it, do not try to work around it.
+- **Read with `-o json`** (the raw `ldap` command is JSON by default). Use `jq` if installed (`command -v jq`). For plain lists of names or logins, `-s name -o tsv -H` (one value per line, no header) is shorter and needs no `jq`.
+- **Keep results small**: `-s attr1,attr2` (AD attribute names), `-n N` for samples, `-c` when only a number is needed. Lists stop at 100 results by default: stderr then says `(N results shown, more available ...)`. Add `-a` when completeness matters (diffs, audits, "is X in the list"), and mention any truncation.
+- **`-f` filters the listed objects** with an LDAP filter, server-side: the users or groups for `users`/`groups`, the *members* for `members`, the *groups* for `memberof`, the matches for `ldap`. Combine it with `members`/`memberof` to answer "which SR groups are in this ST group" or "which ST groups does this user get" in one request.
+- **`-t` (nested)** uses `LDAP_MATCHING_RULE_IN_CHAIN` (`1.2.840.113556.1.4.1941`): the domain controller walks every nesting level in one request. Without `-t`, only direct membership.
+- **`memberof` accepts users only.** For the parent groups of a group or a computer, read its `memberOf` (`entractl group <g> -o json`) or use a raw search: `entractl ldap '(&(objectClass=group)(member=<DN>))'` (add the in-chain rule for all levels). See [references/ldap-recipes.md](./references/ldap-recipes.md).
+- **Identify once, then reuse**: after the first lookup, pass the `sAMAccountName` (users) or the `distinguishedName` (any object) as argument: they never match more than one object. A DN passed as an *argument* needs no escaping.
+- **DNs inside a filter must be escaped** (RFC 4515): `\` → `\5c`, `(` → `\28`, `)` → `\29`, `*` → `\2a`. AD often names people `CN=Tremblay\, Jean,...`, which becomes `CN=Tremblay\5c, Jean,...` in a filter. Use the `esc` helper from the recipes file. An unescaped `\,` fails with `invalid escape`.
+- **Quote filters with single quotes** (`'(&(a=b)(!(c=d)))'`). When a filter contains a shell variable, use double quotes.
+- **Ambiguity**: a name matching several objects exits 1 with `ambiguous ...` and prints candidates (name, login, DN) on stderr. Pick the right DN if the context makes it obvious, otherwise ask the user.
+- **Exit codes**: 0 success, 1 error (not found, ambiguous, LDAP error), 2 usage error (e.g. bad filter syntax), 130 interrupted.
+- **Privacy**: directory data is personal data. Fetch only what the question needs, prefer counts and samples over whole lists, and do not write exports to disk unless asked.
+- `insufficientAccessRights` or empty attributes you expected: the signed-in account cannot read them. Report it.
 
-## Command reference
+## LDAP command reference
 
-Arguments are joined, so quotes are optional: `entractl user jean tremblay`. Flags may appear anywhere.
+Arguments are joined, so quotes are optional: `entractl user jean tremblay`. Flags may appear anywhere. Objects can be named by login (`jtremblay`, `CORP\jtremblay`), UPN, mail, DN, GUID, SID or name (exact match first, then AD ambiguous name resolution, then substrings).
 
-| Need | Command |
+| Need | Command | PowerShell equivalent |
+|---|---|---|
+| One user (detail, manager, direct group count) | `entractl user <login\|upn\|name\|DN\|me> -o json` | `Get-ADUser -Properties *` |
+| Search users | `entractl users [text] [-f '<filter>'] -n 20 -o json` | `Get-ADUser -Filter` |
+| One group (type, scope, member counts, `memberOf`) | `entractl group <name\|DN> -o json` | `Get-ADGroup` |
+| Search groups | `entractl groups [text] [-f '<filter>'] -o json` | `Get-ADGroup -Filter` |
+| Members of a group (`-t` all levels) | `entractl members <group> [-t] [-f '<filter on members>']` | `Get-ADGroupMember [-Recursive]` |
+| Groups of a user (`-t` all levels) | `entractl memberof <user\|me> [-t] [-f '<filter on groups>']` | `Get-ADPrincipalGroupMembership` |
+| Is user X in group G (any level)? | `entractl members <G> -t -f '(sAMAccountName=<x>)' -c` → `1` or `0` | |
+| Manager / whole chain / direct reports | `entractl manager <u> [--chain]` / `entractl reports <u>` | `manager`, `directReports` |
+| Owner (managedBy) of a group or computer | `entractl owners [group\|device] <name>` | `managedBy` |
+| Computers | `entractl device <name>` / `entractl devices [text] [-f ...]` | `Get-ADComputer` |
+| Users, groups and computers at once | `entractl find <text> -o json` | |
+| Anything else (raw search) | `entractl ldap '<filter>' [-s attrs] [-q base=<DN>] [-q scope=base\|one\|sub]` | `Get-ADObject -LDAPFilter` |
+| Count | add `-c` to any list | `(…).Count` |
+
+Flags: `-o table|json|tsv|csv`, `-n N`, `-a`, `-s attrs`, `-f '<LDAP filter>'`, `--orderby 'attr [desc]'`, `-c`, `-t`, `-H` (no headers), `--ldap` (LDAP for this command), `--debug` (each LDAP search and its duration on stderr).
+
+Not available over LDAP (Entra-only): `sp`, `sps`, `app`, `apps`, `roles`, `get`.
+
+## Nested groups: SR groups in ST task groups
+
+Access is commonly granted by nesting groups: **SR groups are nested (as members) in ST task groups**, and accounts usually receive an ST group's rights through the SR groups they belong to. The two families are recognized by the start of the group name.
+
+1. **Confirm the naming first**, once per conversation: `entractl groups -f '(cn=ST*)' -n 10 -s name,description -o json` (same with `SR*`). Then use the exact prefix with its separator, e.g. `(cn=ST-*)` or `(cn=ST_*)`: a bare `SR*` also matches unrelated names such as `SRV-...`. The examples below use `ST-` and `SR-`; adapt them.
+2. Core questions:
+
+| Question | Command |
 |---|---|
-| One user (detail incl. manager) | `entractl user <name\|upn\|mail\|id\|me> -o json` |
-| Search/list users | `entractl users [text] -n 20 -o json` |
-| One group (type, member counts, owners) | `entractl group <name\|mail\|id>` |
-| Search/list groups | `entractl groups [text] -o json` |
-| Group members (`-t` nested) | `entractl members <group> [-t] -o json` |
-| A user's groups and roles (`-t` nested) | `entractl memberof <user\|me> [-t] -o json` |
-| Is X in group G (incl. nested)? | `entractl memberof <X> -t -o json \| jq -r '.[].displayName'` then check for G |
-| Manager / whole chain | `entractl manager <user> -o json` / `entractl manager <user> --chain -o json` |
-| Direct reports | `entractl reports <user> -o json` |
-| Owners | `entractl owners [group\|app\|sp\|device] <name\|id> -o json` (default kind: group) |
-| Devices | `entractl device <name\|id>` / `entractl devices [text] -o json` |
-| Enterprise apps (service principals) | `entractl sp <name\|appId\|id>` / `entractl sps [text]` |
-| App registrations, secret/cert expiry | `entractl app <name\|appId\|id>` / `entractl apps [text]` |
-| Directory roles / members of a role | `entractl roles` / `entractl roles "<role name>" -o json` |
-| Search every object type at once | `entractl find <text> -o json` (one `$batch` request) |
-| Count | add `-c`, e.g. `entractl members <group> -t -c`, `entractl users -f "userType eq 'Guest'" -c` |
-| Anything else in Graph (GET only) | `entractl get <path> [-q k=v] [-a]` (JSON by default) |
+| SR groups directly in an ST group | `entractl members "ST-Paie" -f '(&(objectClass=group)(cn=SR-*))' -s name,description -o json` |
+| SR groups at any level under an ST group | `entractl members "ST-Paie" -t -f '(&(objectClass=group)(cn=SR-*))' -s name -o json` |
+| All groups nested under an ST group | `entractl members "ST-Paie" -t -f '(objectClass=group)' -s name -o json` |
+| People who effectively get the ST group | `entractl members "ST-Paie" -t -f '(objectCategory=person)' -s sAMAccountName,displayName -o json` (`-c` to count) |
+| ST groups containing an SR group | `entractl group "SR-Paie-Lecture" -o json \| jq -r '.memberOf[]?'` (direct), all levels: see recipes |
+| ST groups a user effectively has | `entractl memberof jtremblay -t -f '(cn=ST-*)' -s name -o json` |
+| SR groups a user is directly in | `entractl memberof jtremblay -f '(cn=SR-*)' -s name -o json` |
+| Accounts placed directly in an ST group (bypassing SR) | `entractl members "ST-Paie" -f '(objectCategory=person)' -s sAMAccountName -o json` |
+| SR groups nested in no group at all | `entractl groups -f '(&(cn=SR-*)(!(memberOf=*)))' -s name -a -o json` |
+| Which SR gives a user a given ST (the path) | see "Why does X have access to G" in the recipes |
 
-Useful flags: `-o table|json|tsv|csv`, `-n N`, `-a`, `-s props`, `-f '<OData filter>'`, `--orderby '<expr>'`, `-c`, `-t`, `-H` (no headers), `--beta` (Graph beta endpoint), `--debug` (HTTP trace on stderr).
+## More recipes
 
-OData filter syntax, `$search` behaviour and ready-to-use `get` paths: see [references/graph-queries.md](./references/graph-queries.md).
+[references/ldap-recipes.md](./references/ldap-recipes.md) has ready-to-run examples for: a user's groups (direct, nested, security only, indirect only), group members (users only, enabled only, disabled, computers, export), membership tests and the nesting path behind an access, SR/ST mapping and audits, parent and child groups of any group, comparing two users or two groups, team-wide group usage, groups owned by someone, OU contents, inactive/locked/expiring accounts, and computers.
 
-## LDAP backend (on-premises Active Directory)
+[references/ldap-queries.md](./references/ldap-queries.md) is the cheatsheet for LDAP filter syntax, `userAccountControl`/`groupType` bit tests, timestamps and AD attribute names.
 
-Active when `whoami` reports `"backend": "ldap ..."`, or for one command with `--ldap`. With Windows sign-in (the default under WSL), entractl uses the user's Windows session through PowerShell, so no login or password is needed. With `ldap_auth simple`, a password is asked on the terminal: if it is not configured (`ldap_password_cmd`), ask the user to run the command themselves.
+## JSON output (LDAP)
 
-- Same commands: `user`, `users`, `group`, `groups`, `members [-t]`, `memberof [-t]`, `manager [--chain]`, `reports`, `owners [group|device]`, `device`, `devices`, `find`, `whoami`.
-- Not available (Entra-only): `sp`, `sps`, `app`, `apps`, `roles`, `get`. For anything else, use a raw search: `entractl ldap '<LDAP filter>' -s attr1,attr2 [-q base=<DN>] [-q scope=base|one|sub]` (JSON by default; works with either backend).
-- `-f` takes an **LDAP filter**, not OData: `-f '(department=Finance)'`, disabled accounts `-f '(userAccountControl:1.2.840.113556.1.4.803:=2)'`. `-s` takes AD attribute names: `sAMAccountName`, `title` (not `jobTitle`), `physicalDeliveryOfficeName`, `employeeID`...
-- Users can be given as login (`jtremblay`, `CORP\jtremblay`), UPN, mail, DN, GUID, SID or name.
-- JSON uses AD attribute names. `distinguishedName` is the identifier (no `id`). Mixed lists carry `objectType` (`user`, `group`, `computer`...) instead of `@odata.type`, and `find` adds `entractlType`. GUIDs, SIDs and dates are converted to text and ISO 8601. Derived fields: `enabled`, `lockedOut`, `passwordExpired`, `groupCategory`, `groupScope`. `user` includes a `manager` object.
-- `members` includes accounts whose primary group is the group (e.g. Domain Users), and `memberof` includes the primary group, like `Get-ADGroupMember` / `Get-ADPrincipalGroupMembership`.
-
-LDAP filters, attribute names and raw search examples: see [references/ldap-queries.md](./references/ldap-queries.md).
-
-## JSON output shapes
-
-- Detail commands (`user`, `group`, `device`, `sp`, `app`, `manager`, `whoami`): one JSON object with Graph property names (`displayName`, `userPrincipalName`, `id`...). `user` includes a `manager` object.
-- Group member/owner counts and app secret summaries appear in the table view only. In JSON, use `members <g> -c` / `members <g> -t -c`, and read `passwordCredentials` / `keyCredentials` (`endDateTime`) from `entractl app <x> -o json`.
-- List commands: a JSON array. Mixed collections (`members`, `memberof`, `owners`, `reports`, `roles <r>`) carry `@odata.type` (`#microsoft.graph.user`, `#microsoft.graph.group`, `#microsoft.graph.directoryRole`...).
-- `manager --chain`: an array ordered from the user (index 0) up to the top of the hierarchy.
-- `find`: an array where `entractlType` gives the object kind.
-- `get`: the object, or for collections the `value` array (one page unless `-a` or `-n`).
-- `-c`: a bare integer on stdout.
+- AD attribute names (`sAMAccountName`, `title`, `memberOf`...). `distinguishedName` is the identifier (there is no `id`).
+- Derived fields: `objectType` (`user`, `group`, `computer`, `contact`...), `enabled`, `lockedOut` and `passwordExpired` (user detail), `groupCategory` (`Security`/`Distribution`) and `groupScope` (`Global`/`DomainLocal`/`Universal`). `find` adds `entractlType`.
+- GUIDs and SIDs are text; dates (`whenCreated`, `pwdLastSet`, `lastLogonTimestamp`, `accountExpires`...) are ISO 8601. Multi-valued attributes (`memberOf`, `member`, `proxyAddresses`, `objectClass`) are always arrays.
+- `user` includes a `manager` object; `group` includes `memberOf` (direct parent groups, as DNs). Member counts appear in the table view only: use `members <g> -c` and `members <g> -t -c`.
+- `members` includes accounts whose primary group is the group (e.g. Domain Users), and `memberof` includes the user's primary group, like the PowerShell cmdlets.
+- `manager --chain`: an array from the user (`_level` 0) up to the top. `-c`: a bare integer.
 
 ## Worked examples
 
 ```bash
-# "Who is Jean Tremblay's manager, and what is his title?"
-entractl user jean tremblay -o json | jq '{name: .displayName, title: .jobTitle, manager: .manager.displayName}'
+# "Quels sont les groupes de Jean Tremblay, y compris imbriqués ?"
+entractl memberof jtremblay -t -a -s name -o tsv -H
 
-# "How many people are in the VPN group, including nested groups?"
-entractl members "VPN Users" -t -c
+# "Quels groupes SR sont imbriqués dans le groupe tâche ST-Paie ?"
+entractl members "ST-Paie" -f '(&(objectClass=group)(cn=SR-*))' -s name,description -o json
 
-# "Which of my groups are security groups?"
-entractl memberof me -t -o json | jq -r '.[] | select(."@odata.type"=="#microsoft.graph.group" and .securityEnabled) | .displayName'
+# "Qui a réellement l'accès ST-Paie, et combien sont-ils ?"
+entractl members "ST-Paie" -t -f '(objectCategory=person)' -c
+entractl members "ST-Paie" -t -f '(objectCategory=person)' -n 20 -s sAMAccountName,displayName -o json
 
-# "Which secrets of app 'Billing API' expire soon?"
-entractl app "Billing API" -o json | jq '.passwordCredentials[] | {displayName, endDateTime}'
+# "Jean est-il membre de ST-Paie, même indirectement ?"  (1 = yes, 0 = no)
+entractl members "ST-Paie" -t -f '(sAMAccountName=jtremblay)' -c
 
-# "Disabled accounts in Finance" (count first, then a small sample)
-entractl users -f "accountEnabled eq false and department eq 'Finance'" -c
-entractl users -f "accountEnabled eq false and department eq 'Finance'" -n 20 -s displayName,userPrincipalName -o json
+# "Comptes désactivés encore présents dans ST-Paie"
+entractl members "ST-Paie" -t -f '(&(objectCategory=person)(userAccountControl:1.2.840.113556.1.4.803:=2))' -s sAMAccountName,displayName -o json
 
-# "What licenses does this user have?"
-entractl get /users/jean.tremblay@contoso.com/licenseDetails -s skuPartNumber
+# "Qui est le gestionnaire de Jean et quel est son titre ?"
+entractl user jtremblay -o json | jq '{name: .displayName, title, manager: .manager.displayName}'
 ```
+
+## Entra ID (Microsoft Graph) backend
+
+Used when `whoami` shows an Entra account and the question concerns cloud-only data. The user signs in with `entractl login` (or `--device`, or `--az`). If the organization blocks Azure CLI (`AADSTS53003`, `AADSTS50105`, `AADSTS500014`), the Entra sign-in is blocked too, because entractl signs in as the Azure CLI public client: do not look for another client id, suggest `entractl login --ldap` for AD data or an app registration from the administrators.
+
+Same commands as above (with Graph names: `jobTitle`, `id`, `@odata.type`, OData `-f "department eq 'Finance'"`), plus:
+
+| Need | Command |
+|---|---|
+| Enterprise apps (service principals) | `entractl sp <name\|appId\|id>` / `entractl sps [text]` |
+| App registrations, secret/cert expiry | `entractl app <name> -o json` (`passwordCredentials[].endDateTime`) / `entractl apps [text]` |
+| Directory roles / members of a role | `entractl roles` / `entractl roles "<role name>" -o json` |
+| Any Graph GET | `entractl get <path> [-q k=v] [-a]` |
+
+OData filters, `$search` and useful Graph paths: [references/graph-queries.md](./references/graph-queries.md). `Authorization_RequestDenied` means the account lacks the right: report it.
 
 ## Troubleshooting
 
 | Symptom | Action |
 |---|---|
-| `not logged in` / `session expired` | Ask the user to run `entractl login`. |
-| `ambiguous ...` | Choose an id from the candidates on stderr, or ask the user. |
-| `no user matches ...` | Try a shorter or different term, `entractl find <text>`, or a UPN. |
-| `Request_UnsupportedQuery` on `-f` | The property is not filterable or the operator unsupported; simplify the filter or filter client-side with `jq`. |
-| `Authorization_RequestDenied` | The account lacks permission; report it. |
-| `AADSTS53003` / `AADSTS50105` at login | Azure CLI is blocked in the organization; suggest `entractl login --ldap` or an app registration. |
+| `invalid escape "\, "` (or similar) in a filter | Escape the DN value: `\` → `\5c` (see `esc` in the recipes). |
+| Exit 2 with a filter error | Check parentheses and quoting; wrap the filter in single quotes. |
+| `ambiguous ...` | Choose a DN or login from the candidates on stderr, or ask the user. |
+| `no user matches ...` / `group ... not found` | Try a shorter term, `entractl find <text>`, or `entractl groups <text>`. |
+| `(N results shown, more available ...)` | Re-run with `-a`, or narrow with `-f`. |
+| `memberof` cannot find a group or computer | `memberof` takes users only: use `entractl ldap '(&(objectClass=group)(member=<DN>))'`. |
 | `is not available with the LDAP backend` | Entra-only command; use `entractl ldap '<filter>'` or tell the user it needs Entra ID. |
-| `cannot reach a domain controller` | The user's machine cannot reach AD (VPN?); report it. |
+| `cannot reach a domain controller` | The machine cannot reach AD (VPN?); report it. |
 | `Constrained Language Mode` | PowerShell is locked down; the user can switch to `entractl config set ldap_auth simple`. |
-| Throttling (429) | Retries are automatic; reduce `-a` usage if it persists. |
+| Password prompt | Simple bind without `ldap_password_cmd`: ask the user to run it or configure it. |
+| `not logged in` / `session expired` (Entra) | Add `--ldap` if the question is about AD; otherwise ask the user to run `entractl login`. |
