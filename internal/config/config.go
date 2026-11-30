@@ -24,6 +24,15 @@ type Config struct {
 	Output   string `json:"output,omitempty"`
 	Top      int    `json:"top,omitempty"`
 	AuthMode string `json:"auth_mode,omitempty"`
+
+	Backend         string `json:"backend,omitempty"`
+	LDAPServer      string `json:"ldap_server,omitempty"`
+	LDAPBase        string `json:"ldap_base,omitempty"`
+	LDAPAuth        string `json:"ldap_auth,omitempty"`
+	LDAPTLS         string `json:"ldap_tls,omitempty"`
+	LDAPUser        string `json:"ldap_user,omitempty"`
+	LDAPCAFile      string `json:"ldap_ca_file,omitempty"`
+	LDAPPasswordCmd string `json:"ldap_password_cmd,omitempty"`
 }
 
 // Keys documents the supported settings.
@@ -33,7 +42,16 @@ var Keys = map[string]string{
 	"cloud":     "National cloud: global, usgov, usgov-dod, china",
 	"output":    "Default output format: table, json, tsv, csv",
 	"top":       "Default number of results for list commands",
-	"auth_mode": "Authentication mode: entractl (built-in) or az (reuse Azure CLI)",
+	"auth_mode": "Graph sign-in mode: entractl (built-in) or az (reuse Azure CLI)",
+
+	"backend":           "Directory to query: graph (Entra ID, default) or ldap (on-premises Active Directory)",
+	"ldap_server":       "LDAP: domain or domain controller (default: Windows picks a DC; simple bind: DNS discovery)",
+	"ldap_base":         "LDAP: search base DN (default: the domain's defaultNamingContext)",
+	"ldap_auth":         "LDAP: windows (current Windows session through PowerShell, default under WSL) or simple",
+	"ldap_tls":          "LDAP simple bind: ldaps (default, port 636), starttls (port 389) or none",
+	"ldap_user":         "LDAP simple bind: account, e.g. jean.tremblay@corp.example.com or CORP\\jtremblay",
+	"ldap_ca_file":      "LDAP simple bind: PEM file of the CA that signed the domain controller certificates",
+	"ldap_password_cmd": "LDAP simple bind: command printing the password (default: prompt)",
 }
 
 // SortedKeys returns the setting names in alphabetical order.
@@ -125,6 +143,22 @@ func (c *Config) Get(key string) (string, error) {
 		return strconv.Itoa(c.Top), nil
 	case "auth_mode":
 		return c.AuthMode, nil
+	case "backend":
+		return c.Backend, nil
+	case "ldap_server":
+		return c.LDAPServer, nil
+	case "ldap_base":
+		return c.LDAPBase, nil
+	case "ldap_auth":
+		return c.LDAPAuth, nil
+	case "ldap_tls":
+		return c.LDAPTLS, nil
+	case "ldap_user":
+		return c.LDAPUser, nil
+	case "ldap_ca_file":
+		return c.LDAPCAFile, nil
+	case "ldap_password_cmd":
+		return c.LDAPPasswordCmd, nil
 	}
 	return "", fmt.Errorf("unknown setting %q (valid: %s)", key, strings.Join(SortedKeys(), ", "))
 }
@@ -165,6 +199,34 @@ func (c *Config) Set(key, val string) error {
 			return fmt.Errorf("invalid auth_mode %q (entractl, az)", val)
 		}
 		c.AuthMode = val
+	case "backend":
+		if val == "graph" {
+			val = ""
+		}
+		if val != "" && val != "ldap" {
+			return fmt.Errorf("invalid backend %q (graph, ldap)", val)
+		}
+		c.Backend = val
+	case "ldap_server":
+		c.LDAPServer = val
+	case "ldap_base":
+		c.LDAPBase = val
+	case "ldap_auth":
+		if val != "" && !oneOf(val, "windows", "simple") {
+			return fmt.Errorf("invalid ldap_auth %q (windows, simple)", val)
+		}
+		c.LDAPAuth = val
+	case "ldap_tls":
+		if val != "" && !oneOf(val, "ldaps", "starttls", "none") {
+			return fmt.Errorf("invalid ldap_tls %q (ldaps, starttls, none)", val)
+		}
+		c.LDAPTLS = val
+	case "ldap_user":
+		c.LDAPUser = val
+	case "ldap_ca_file":
+		c.LDAPCAFile = val
+	case "ldap_password_cmd":
+		c.LDAPPasswordCmd = val
 	default:
 		return fmt.Errorf("unknown setting %q (valid: %s)", key, strings.Join(SortedKeys(), ", "))
 	}

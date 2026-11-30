@@ -20,6 +20,7 @@ type Opts struct {
 	Tenant     string
 	Device     bool
 	Az         bool
+	LDAP       bool
 	Chain      bool
 	Beta       bool
 	NoHeaders  bool
@@ -75,9 +76,10 @@ var flagSpecs = []flagSpec{
 		return nil
 	}},
 	{"tenant", "", true, "Tenant ID or domain (login)", func(o *Opts, v string) error { o.Tenant = v; return nil }},
-	{"user", "u", true, "Account hint for sign-in (login)", func(o *Opts, v string) error { o.User = v; return nil }},
+	{"user", "u", true, "Account for sign-in (login; LDAP simple bind: ldap_user)", func(o *Opts, v string) error { o.User = v; return nil }},
 	{"device", "", false, "Use the device code flow (login)", func(o *Opts, _ string) error { o.Device = true; return nil }},
 	{"az", "", false, "Reuse the Azure CLI session (login)", func(o *Opts, _ string) error { o.Az = true; return nil }},
+	{"ldap", "", false, "Query on-premises Active Directory over LDAP (login: make it the default)", func(o *Opts, _ string) error { o.LDAP = true; return nil }},
 	{"chain", "", false, "Show the whole management chain (manager)", func(o *Opts, _ string) error { o.Chain = true; return nil }},
 	{"beta", "", false, "Use the Graph beta endpoint", func(o *Opts, _ string) error { o.Beta = true; return nil }},
 	{"no-headers", "H", false, "Omit table/TSV/CSV headers", func(o *Opts, _ string) error { o.NoHeaders = true; return nil }},

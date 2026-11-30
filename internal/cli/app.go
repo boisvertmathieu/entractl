@@ -18,6 +18,7 @@ import (
 	"github.com/boisvertmathieu/entractl/internal/auth"
 	"github.com/boisvertmathieu/entractl/internal/config"
 	"github.com/boisvertmathieu/entractl/internal/graph"
+	"github.com/boisvertmathieu/entractl/internal/ldap"
 	"github.com/boisvertmathieu/entractl/internal/output"
 )
 
@@ -32,6 +33,10 @@ type App struct {
 	Stderr    io.Writer
 	Version   string
 	stderrTTY bool
+
+	ldapDir  ldap.Directory
+	ldapInfo *ldap.Info
+	ldapBase string
 }
 
 type command struct {
@@ -41,6 +46,10 @@ type command struct {
 	summary string
 	group   string
 	run     func(ctx context.Context, a *App) error
+	// ldapRun implements the command for the LDAP backend; nil means the
+	// command is Graph-only (see ldapUnavailable) unless anyBackend is set.
+	ldapRun    func(ctx context.Context, a *App) error
+	anyBackend bool
 }
 
 var commands []*command
@@ -65,16 +74,27 @@ func init() {
 		{name: "roles", usage: "roles [role]", summary: "List active directory roles, or members of one", group: "Query", run: rolesCmd},
 		{name: "find", aliases: []string{"f", "search"}, usage: "find <text>", summary: "Search users, groups, apps and devices at once", group: "Query", run: findCmd},
 		{name: "get", usage: "get <graph-path> [-q k=v]", summary: "Raw GET on any Microsoft Graph path (JSON)", group: "Query", run: getCmd},
-		{name: "login", usage: "login [--device|--az] [--tenant T] [-u upn]", summary: "Sign in (browser by default)", group: "Session", run: loginCmd},
-		{name: "logout", usage: "logout", summary: "Delete cached credentials", group: "Session", run: logoutCmd},
+		{name: "ldap", usage: "ldap <filter> [-s attrs] [-q base=DN]", summary: "Raw search in on-premises Active Directory (JSON)", group: "Query", run: ldapRawCmd, anyBackend: true},
+		{name: "login", usage: "login [--ldap|--device|--az] [-u user]", summary: "Sign in (browser by default; --ldap: Active Directory)", group: "Session", run: loginCmd, anyBackend: true},
+		{name: "logout", usage: "logout", summary: "Delete cached credentials", group: "Session", run: logoutCmd, anyBackend: true},
 		{name: "whoami", usage: "whoami", summary: "Show the signed-in account and tenant", group: "Session", run: whoamiCmd},
-		{name: "config", usage: "config [get|set|unset|list|path] [key] [value]", summary: "Show or change settings", group: "Other", run: configCmd},
-		{name: "completion", usage: "completion bash|zsh", summary: "Print a shell completion script", group: "Other", run: completionCmd},
+		{name: "config", usage: "config [get|set|unset|list|path] [key] [value]", summary: "Show or change settings", group: "Other", run: configCmd, anyBackend: true},
+		{name: "completion", usage: "completion bash|zsh", summary: "Print a shell completion script", group: "Other", run: completionCmd, anyBackend: true},
 		{name: "version", usage: "version", summary: "Print the version", group: "Other", run: func(_ context.Context, a *App) error {
 			fmt.Fprintf(a.Stdout, "entractl %s\n", a.Version)
 			return nil
-		}},
-		{name: "help", usage: "help [command]", summary: "Show help", group: "Other", run: helpCmd},
+		}, anyBackend: true},
+		{name: "help", usage: "help [command]", summary: "Show help", group: "Other", run: helpCmd, anyBackend: true},
+	}
+	ldapRuns := map[string]func(context.Context, *App) error{
+		"user": ldapShowCmd(ldapUserKind), "users": ldapListCmd(ldapUserKind),
+		"group": ldapShowCmd(ldapGroupKind), "groups": ldapListCmd(ldapGroupKind),
+		"device": ldapShowCmd(ldapComputerKind), "devices": ldapListCmd(ldapComputerKind),
+		"members": ldapMembersCmd, "memberof": ldapMemberOfCmd, "owners": ldapOwnersCmd,
+		"manager": ldapManagerCmd, "reports": ldapReportsCmd, "find": ldapFindCmd, "whoami": ldapWhoamiCmd,
+	}
+	for _, c := range commands {
+		c.ldapRun = ldapRuns[c.name]
 	}
 }
 
@@ -128,7 +148,16 @@ func run(args []string, version string, stdout, stderr io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := cmd.run(ctx, a); err != nil {
+	runFn := cmd.run
+	if a.useLDAP() && !cmd.anyBackend {
+		if cmd.ldapRun == nil {
+			fmt.Fprintf(stderr, "error: '%s' is not available with the LDAP backend: %s\n", cmd.name, ldapUnavailable[cmd.name])
+			return 1
+		}
+		runFn = cmd.ldapRun
+	}
+	defer a.closeLDAP()
+	if err := runFn(ctx, a); err != nil {
 		if errors.Is(err, context.Canceled) {
 			return 130
 		}
@@ -256,7 +285,7 @@ func (a *App) moreHint(n int, more bool) {
 
 func printUsage(w io.Writer) {
 	var b strings.Builder
-	b.WriteString("entractl - query Microsoft Entra ID from the terminal\n\nUsage: entractl <command> [arguments] [flags]\n")
+	b.WriteString("entractl - query Microsoft Entra ID or on-premises Active Directory from the terminal\n\nUsage: entractl <command> [arguments] [flags]\n")
 	for _, g := range []string{"Query", "Session", "Other"} {
 		fmt.Fprintf(&b, "\n%s commands:\n", g)
 		for _, c := range commands {
@@ -280,6 +309,7 @@ func printUsage(w io.Writer) {
 	b.WriteString(`
 Examples:
   entractl login                      Sign in through the browser
+  entractl login --ldap               Use on-premises Active Directory instead (no Azure)
   entractl user jean tremblay         Find a user by name (no quotes needed)
   entractl memberof me -t             All my groups, including nested ones
   entractl members "Finance" -o csv   Export group members as CSV

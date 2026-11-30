@@ -154,7 +154,7 @@ func setupFake(t *testing.T) *fakeGraph {
 	t.Setenv("ENTRACTL_GRAPH_URL", srv.URL)
 	t.Setenv("ENTRACTL_AUTHORITY_URL", srv.URL)
 	t.Setenv("ENTRACTL_ACCESS_TOKEN", "test-token")
-	for _, k := range []string{"ENTRACTL_OUTPUT", "ENTRACTL_TOP", "ENTRACTL_TENANT", "ENTRACTL_CLIENT_ID", "ENTRACTL_CLOUD", "ENTRACTL_AUTH_MODE"} {
+	for _, k := range append([]string{"ENTRACTL_OUTPUT", "ENTRACTL_TOP", "ENTRACTL_TENANT", "ENTRACTL_CLIENT_ID", "ENTRACTL_CLOUD", "ENTRACTL_AUTH_MODE"}, ldapEnvKeys...) {
 		t.Setenv(k, "")
 	}
 	return f

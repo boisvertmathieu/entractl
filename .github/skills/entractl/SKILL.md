@@ -1,14 +1,14 @@
 ---
 name: entractl
-description: Query Microsoft Entra ID (Azure AD) from the terminal with the entractl CLI. Use whenever the user asks about directory data - a person's account, job title, manager, direct reports or org chart; group members or a user's group/role memberships; who owns a group or app; devices; enterprise applications (service principals); app registrations and secret/certificate expiry; directory roles; or any Microsoft Graph read (GET). Also triggers on French requests (utilisateur, groupe, membres, gestionnaire, appartenance, appareil, application, rôle, annuaire, Entra, Azure AD).
+description: Query Microsoft Entra ID (Azure AD) or on-premises Active Directory (LDAP, like AD Explorer or Get-ADUser) from the terminal with the entractl CLI. Use whenever the user asks about directory data - a person's account, job title, manager, direct reports or org chart; group members or a user's group/role memberships; who owns a group or app; devices; enterprise applications (service principals); app registrations and secret/certificate expiry; directory roles; or any Microsoft Graph read (GET). Also triggers on French requests (utilisateur, groupe, membres, gestionnaire, appartenance, appareil, application, rôle, annuaire, Entra, Azure AD, Active Directory).
 license: MIT
-compatibility: Requires the entractl CLI on PATH (built from its repository) and a session opened by the user with `entractl login`. Meant for local sessions (GitHub Copilot CLI, VS Code agent mode, Claude Code) on Linux or WSL; cloud agents have no Entra session.
+compatibility: Requires the entractl CLI on PATH (built from its repository) and a session opened by the user with `entractl login` (Entra ID) or `entractl login --ldap` (on-premises Active Directory). Meant for local sessions (GitHub Copilot CLI, VS Code agent mode, Claude Code) on Linux or WSL; cloud agents have no Entra session.
 allowed-tools: Bash(entractl:*) shell(entractl:*)
 ---
 
-# entractl: query Entra ID
+# entractl: query Entra ID or Active Directory
 
-`entractl` is a read-only CLI over Microsoft Graph. Every query command only reads; nothing in the directory is modified. Run it with your terminal/shell tool.
+`entractl` is a read-only directory CLI with two backends: Microsoft Graph (Entra ID, the default) and LDAP (on-premises Active Directory, queried directly on the domain controllers with no Azure service involved). Every query command only reads; nothing in the directory is modified. Run it with your terminal/shell tool.
 
 ## Before the first query
 
@@ -16,7 +16,9 @@ allowed-tools: Bash(entractl:*) shell(entractl:*)
    - If the terminal is Windows (PowerShell or cmd, e.g. VS Code opened outside WSL), entractl lives inside WSL: run every command as `wsl -e bash -lc '<command>'`, for example `wsl -e bash -lc 'entractl whoami -o json'`. Keep pipes such as `| jq` inside the quotes.
    - If it is still missing, tell the user to build it from the repository (`./install.sh`, requires Go ≥ 1.20) and stop. Do not try to install it in a cloud or CI sandbox: it would have no signed-in session there.
 2. Check the session: `entractl whoami -o json`.
+   - If the result has `"backend": "ldap (on-premises Active Directory)"`, the LDAP backend is active: also follow [LDAP backend](#ldap-backend-on-premises-active-directory) below.
    - On `not logged in` or `session expired`, **do not run `entractl login` yourself**: it is interactive (browser or device code) and waits for the user. Ask the user to run `entractl login` in their own terminal (or `entractl login --device` if no browser, `entractl login --az` to reuse an Azure CLI session), then retry.
+   - If the organization blocks Azure CLI (`AADSTS53003`, `AADSTS50105`, `AADSTS500014`, or the user says so), the default Entra sign-in is blocked too, because entractl signs in as the Azure CLI public client. Do not look for another client id to get around the block. Suggest `entractl login --ldap` for on-premises AD data (users, groups, managers, memberships, computers), or an app registration from their administrators for Entra-only data.
 
 ## Rules for agents
 
@@ -56,6 +58,19 @@ Arguments are joined, so quotes are optional: `entractl user jean tremblay`. Fla
 Useful flags: `-o table|json|tsv|csv`, `-n N`, `-a`, `-s props`, `-f '<OData filter>'`, `--orderby '<expr>'`, `-c`, `-t`, `-H` (no headers), `--beta` (Graph beta endpoint), `--debug` (HTTP trace on stderr).
 
 OData filter syntax, `$search` behaviour and ready-to-use `get` paths: see [references/graph-queries.md](./references/graph-queries.md).
+
+## LDAP backend (on-premises Active Directory)
+
+Active when `whoami` reports `"backend": "ldap ..."`, or for one command with `--ldap`. With Windows sign-in (the default under WSL), entractl uses the user's Windows session through PowerShell, so no login or password is needed. With `ldap_auth simple`, a password is asked on the terminal: if it is not configured (`ldap_password_cmd`), ask the user to run the command themselves.
+
+- Same commands: `user`, `users`, `group`, `groups`, `members [-t]`, `memberof [-t]`, `manager [--chain]`, `reports`, `owners [group|device]`, `device`, `devices`, `find`, `whoami`.
+- Not available (Entra-only): `sp`, `sps`, `app`, `apps`, `roles`, `get`. For anything else, use a raw search: `entractl ldap '<LDAP filter>' -s attr1,attr2 [-q base=<DN>] [-q scope=base|one|sub]` (JSON by default; works with either backend).
+- `-f` takes an **LDAP filter**, not OData: `-f '(department=Finance)'`, disabled accounts `-f '(userAccountControl:1.2.840.113556.1.4.803:=2)'`. `-s` takes AD attribute names: `sAMAccountName`, `title` (not `jobTitle`), `physicalDeliveryOfficeName`, `employeeID`...
+- Users can be given as login (`jtremblay`, `CORP\jtremblay`), UPN, mail, DN, GUID, SID or name.
+- JSON uses AD attribute names. `distinguishedName` is the identifier (no `id`). Mixed lists carry `objectType` (`user`, `group`, `computer`...) instead of `@odata.type`, and `find` adds `entractlType`. GUIDs, SIDs and dates are converted to text and ISO 8601. Derived fields: `enabled`, `lockedOut`, `passwordExpired`, `groupCategory`, `groupScope`. `user` includes a `manager` object.
+- `members` includes accounts whose primary group is the group (e.g. Domain Users), and `memberof` includes the primary group, like `Get-ADGroupMember` / `Get-ADPrincipalGroupMembership`.
+
+LDAP filters, attribute names and raw search examples: see [references/ldap-queries.md](./references/ldap-queries.md).
 
 ## JSON output shapes
 
@@ -99,4 +114,8 @@ entractl get /users/jean.tremblay@contoso.com/licenseDetails -s skuPartNumber
 | `no user matches ...` | Try a shorter or different term, `entractl find <text>`, or a UPN. |
 | `Request_UnsupportedQuery` on `-f` | The property is not filterable or the operator unsupported; simplify the filter or filter client-side with `jq`. |
 | `Authorization_RequestDenied` | The account lacks permission; report it. |
+| `AADSTS53003` / `AADSTS50105` at login | Azure CLI is blocked in the organization; suggest `entractl login --ldap` or an app registration. |
+| `is not available with the LDAP backend` | Entra-only command; use `entractl ldap '<filter>'` or tell the user it needs Entra ID. |
+| `cannot reach a domain controller` | The user's machine cannot reach AD (VPN?); report it. |
+| `Constrained Language Mode` | PowerShell is locked down; the user can switch to `entractl config set ldap_auth simple`. |
 | Throttling (429) | Retries are automatic; reduce `-a` usage if it persists. |

@@ -19,6 +19,9 @@ func loginCmd(ctx context.Context, a *App) error {
 	if len(a.Opts.Args) > 0 {
 		return usagef("unexpected argument %q", a.Opts.Args[0])
 	}
+	if a.Opts.LDAP || (a.Cfg.Backend == "ldap" && !a.Opts.Device && !a.Opts.Az) {
+		return ldapLoginCmd(ctx, a)
+	}
 	var t *auth.Token
 	var err error
 	switch {
@@ -42,13 +45,14 @@ func loginCmd(ctx context.Context, a *App) error {
 		}
 	}
 	if err != nil {
-		return fmt.Errorf("sign-in failed: %w", err)
+		return fmt.Errorf("sign-in failed: %w%s", err, blockedClientHint(err, a.Cfg.ClientID))
 	}
-	if !a.Opts.Az {
-		if fc, ferr := config.LoadFile(); ferr == nil && fc.AuthMode != "" {
+	if fc, ferr := config.LoadFile(); ferr == nil && (fc.Backend != "" || (!a.Opts.Az && fc.AuthMode != "")) {
+		fc.Backend = "" // an explicit Graph sign-in makes Graph the backend again
+		if !a.Opts.Az {
 			fc.AuthMode = ""
-			_ = fc.Save()
 		}
+		_ = fc.Save()
 	}
 	who := t.Username
 	if t.Name != "" {
@@ -67,7 +71,30 @@ func logoutCmd(_ context.Context, a *App) error {
 		_ = fc.Save()
 	}
 	fmt.Fprintln(a.Stderr, "Signed out: cached credentials deleted.")
+	if a.useLDAP() {
+		fmt.Fprintln(a.Stderr, "The LDAP backend stores no credentials: it uses your Windows session, or asks for the password each time.")
+	}
 	return nil
+}
+
+// blockedAppCodes are Entra errors meaning the sign-in application itself is
+// blocked or not allowed for the user (Conditional Access, assignment, consent).
+var blockedAppCodes = []string{"AADSTS53003", "AADSTS50105", "AADSTS500014", "AADSTS7000112", "AADSTS65001", "AADSTS65004"}
+
+// blockedClientHint explains what to do when the default client is refused.
+func blockedClientHint(err error, clientID string) string {
+	if clientID != "" && clientID != auth.DefaultClientID {
+		return ""
+	}
+	msg := err.Error()
+	for _, c := range blockedAppCodes {
+		if strings.Contains(msg, c) {
+			return "\nhint: entractl signs in to Entra ID as the \"Microsoft Azure CLI\" public client, which your organization appears to block." +
+				"\n  - To query on-premises Active Directory directly (like AD Explorer or Get-ADUser), with no Azure involved: entractl login --ldap" +
+				"\n  - To query Entra ID, ask your administrators for an app registration, then: entractl config set client_id <application-id>"
+		}
+	}
+	return ""
 }
 
 func whoamiCmd(ctx context.Context, a *App) error {
